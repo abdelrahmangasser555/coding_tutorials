@@ -1,7 +1,7 @@
 class Person {
 	var name: String
 	var age: Int
-
+    console.log("Hello World")
 	init(name: String, age: Int) {       
         self.name = name
         self.age = age

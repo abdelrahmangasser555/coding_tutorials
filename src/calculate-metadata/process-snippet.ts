@@ -11,9 +11,32 @@ const compilerOptions: CompilerOptions = {
   module: ModuleKind.ESNext,
 };
 
-const twoslash = createTwoslashFromCDN({
-  compilerOptions,
-});
+// Twoslash is created lazily to avoid blocking metadata calculation on CDN load.
+let twoslashInstance: ReturnType<typeof createTwoslashFromCDN> | null = null;
+function getTwoslash() {
+  if (!twoslashInstance) {
+    twoslashInstance = createTwoslashFromCDN({ compilerOptions });
+  }
+  return twoslashInstance;
+}
+
+/**
+ * Run twoslash with a timeout. If the CDN hasn't loaded within `timeoutMs`
+ * milliseconds, resolve to `null` so we fall back to plain syntax highlighting.
+ * This prevents the Remotion Studio from hanging for 10+ minutes on first load.
+ */
+async function runTwoslashWithTimeout(
+  code: string,
+  extension: string,
+  timeoutMs = 8000,
+) {
+  const twoslash = getTwoslash();
+  const twoslashPromise = twoslash.run(code, extension, { compilerOptions });
+  const timeoutPromise = new Promise<null>((resolve) =>
+    setTimeout(() => resolve(null), timeoutMs),
+  );
+  return Promise.race([twoslashPromise, timeoutPromise]);
+}
 
 export const processSnippet = async (step: PublicFolderFile, theme: Theme) => {
   const splitted = step.filename.split(".");
@@ -21,9 +44,7 @@ export const processSnippet = async (step: PublicFolderFile, theme: Theme) => {
 
   const twoslashResult =
     extension === "ts" || extension === "tsx"
-      ? await twoslash.run(step.value, extension, {
-          compilerOptions,
-        })
+      ? await runTwoslashWithTimeout(step.value, extension)
       : null;
 
   const highlighted = await highlight(
